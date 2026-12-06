@@ -10,6 +10,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 from wind_turbine_index import OffshoreWindCoordinator
 from wind_turbine_index.core import WindVaultException
@@ -21,6 +22,12 @@ ROUTE_METHOD_MAP: dict[tuple[str, str], str] = {
     ("POST", "/wind/epoch/promote"): "_route_promote_epoch",
     ("POST", "/wind/gale/revoke"): "_route_revoke_gale",
     ("POST", "/wind/crews/match"): "_route_match_crews",
+    ("POST", "/wind/dispatch/orders"): "_route_create_dispatch_orders",
+    ("GET", "/wind/dispatch/orders"): "_route_list_dispatch_orders",
+    ("POST", "/wind/dispatch/transitions"): "_route_dispatch_transition",
+    ("GET", "/wind/dispatch/linkages"): "_route_dispatch_linkages",
+    ("POST", "/wind/dispatch"): "_route_create_dispatch_orders",
+    ("POST", "/wind/crews/dispatch"): "_route_create_dispatch_orders",
     ("POST", "/wind/tombstones/purge"): "_route_purge_tombstones",
     ("GET", "/wind/parity/report"): "_route_parity_report",
 }
@@ -66,8 +73,13 @@ def build_wind_handler(registry: WindServiceRegistry) -> type[BaseHTTPRequestHan
                 status, data = getattr(self, handler_name)()
                 self._respond(status, data)
             except WindVaultException as exc:
-                code = HTTPStatus.CONFLICT if "LOCK" in exc.err_code or "COLLISION" in exc.err_code else HTTPStatus.BAD_REQUEST
-                self._respond(code, {"code": exc.err_code, "detail": exc.detail})
+                if "LOCK" in exc.err_code or "COLLISION" in exc.err_code:
+                    status_code = HTTPStatus.CONFLICT
+                elif "NOT_FOUND" in exc.err_code:
+                    status_code = HTTPStatus.NOT_FOUND
+                else:
+                    status_code = HTTPStatus.BAD_REQUEST
+                self._respond(status_code, {"code": exc.err_code, "detail": exc.detail})
             except (KeyError, ValueError, json.JSONDecodeError) as exc:
                 self._respond(HTTPStatus.BAD_REQUEST, {"code": "MALFORMED_INPUT", "detail": str(exc)})
 
@@ -140,7 +152,11 @@ def build_wind_handler(registry: WindServiceRegistry) -> type[BaseHTTPRequestHan
                 valid_until=int(req.get("valid_until", issued_ts + 28800)),
                 revert_only=bool(req.get("revert_only", False)),
             )
-            return HTTPStatus.OK, {"manifest": manifest.as_dict()}
+            linkage = registry.coordinator.last_gale_linkage
+            return HTTPStatus.OK, {
+                "manifest": manifest.as_dict(),
+                "dispatch_linkage": linkage.as_dict() if linkage is not None else None,
+            }
 
         def _route_match_crews(self) -> tuple[int, dict[str, Any]]:
             req = self._parse_json()
@@ -148,6 +164,34 @@ def build_wind_handler(registry: WindServiceRegistry) -> type[BaseHTTPRequestHan
             outcomes = registry.coordinator.dispatch_crews(items, enable_cache=bool(req.get("enable_cache", True)))
             registry.recent_outcomes = outcomes
             return HTTPStatus.OK, {"outcomes": [o.as_dict() for o in outcomes]}
+
+        def _route_create_dispatch_orders(self) -> tuple[int, dict[str, Any]]:
+            req = self._parse_json()
+            enable_cache = bool(req.get("enable_cache", True))
+            items = req.get("orders") or req.get("requests")
+            if isinstance(items, list):
+                outcomes = registry.coordinator.create_dispatch_orders(items, enable_cache=enable_cache)
+                return HTTPStatus.OK, {"outcomes": [o.as_dict() for o in outcomes]}
+            outcome = registry.coordinator.create_dispatch_order(req, enable_cache=enable_cache)
+            return HTTPStatus.OK, {"assignment": outcome.as_dict()}
+
+        def _route_list_dispatch_orders(self) -> tuple[int, dict[str, Any]]:
+            query = parse_qs(urlparse(self.path).query)
+            status = (query.get("status", [None])[0])
+            orders = registry.coordinator.list_dispatch_orders(status=status)
+            return HTTPStatus.OK, {"orders": [o.as_dict() for o in orders]}
+
+        def _route_dispatch_transition(self) -> tuple[int, dict[str, Any]]:
+            req = self._parse_json()
+            order = registry.coordinator.transition_dispatch_order(
+                order_id=str(req["order_id"]),
+                action=str(req["action"]),
+                ts=int(req.get("ts", req.get("updated_ts", 0))),
+            )
+            return HTTPStatus.OK, {"order": order.as_dict()}
+
+        def _route_dispatch_linkages(self) -> tuple[int, dict[str, Any]]:
+            return HTTPStatus.OK, {"linkages": registry.coordinator.list_dispatch_linkages()}
 
         def _route_purge_tombstones(self) -> tuple[int, dict[str, Any]]:
             seg = registry.coordinator.online_segment

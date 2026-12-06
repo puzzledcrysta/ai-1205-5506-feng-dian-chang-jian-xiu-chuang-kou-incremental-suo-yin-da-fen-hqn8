@@ -5,11 +5,13 @@ from __future__ import annotations
 import argparse
 import json
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 from wind_turbine_index import OffshoreWindCoordinator
 from wind_turbine_index.core import WindVaultException
+from wind_turbine_index.dispatch_ledger import ACTIVE_ORDER_STATUSES
 from wind_turbine_index.crew_window_matcher import CrewDispatchRequest
 
 
@@ -164,6 +166,179 @@ def execute_degraded_flow(vault_path: str | None = None, epoch_dir: str | None =
             tmp.cleanup()
 
 
+def execute_dispatch_demo_flow(vault_path: str | None = None, epoch_dir: str | None = None) -> dict[str, Any]:
+    """Multi-ship concurrent dispatch + critical-window adjudication + gale linkage demo."""
+    coord, tmp = _open_coordinator(vault_path, epoch_dir)
+    try:
+        doc = coord.read_sample("dispatch_demo.json")
+        cutoff = int(doc["bulletin_cutoff_ts"])
+        feed_rep, promo1, _ = coord.ingest_and_promote(
+            raw_slots=doc["slots"],
+            bulletin_cutoff_ts=cutoff,
+            epoch_label="dispatch-demo-ep1",
+            valid_from=cutoff,
+            valid_until=cutoff + 28800,
+        )
+
+        orders = list(doc["orders"])
+        phase_docs: dict[str, list[dict[str, Any]]] = {}
+        for order_doc in orders:
+            phase_docs.setdefault(str(order_doc.get("phase", "main")), []).append(order_doc)
+
+        # 1) Eight ship groups concurrently match the same SUB-CENTRAL pool of
+        #    three turbines; atomic claims must yield exactly three distinct ships.
+        conc_docs = phase_docs["concurrency"]
+        with ThreadPoolExecutor(max_workers=len(conc_docs)) as pool:
+            conc_outcomes = list(pool.map(coord.create_dispatch_order, conc_docs))
+        conc_dispatched = [
+            {
+                "order_id": out.order.order_id,
+                "vessel_id": out.order.vessel_id,
+                "turbine_id": out.selected.turbine_id,
+                "admission_code": out.verdict.decision_code if out.verdict else None,
+                "rank_position": out.selected.position if out.selected else None,
+            }
+            for out in conc_outcomes
+            if out.outcome_code == "DISPATCHED"
+        ]
+        conc_rejected = [
+            {
+                "order_id": out.order.order_id if out.order else None,
+                "outcome_code": out.outcome_code,
+                "attempts": [a.as_dict() for a in out.attempts],
+            }
+            for out in conc_outcomes
+            if out.outcome_code != "DISPATCHED"
+        ]
+
+        # 2) Sequential showcase orders: full admission, compressed critical band,
+        #    exact hard-floor boundary, and below-floor block.
+        main_outcomes: dict[str, dict[str, Any]] = {}
+        main_first: dict[str, Any] = {}
+        for order_doc in phase_docs.get("main", []):
+            out = coord.create_dispatch_order(order_doc)
+            main_first[order_doc["order_id"]] = out
+            main_outcomes[order_doc["order_id"]] = out.as_dict()
+            if order_doc.get("advance") == "in_transit":
+                coord.transition_dispatch_order(
+                    order_doc["order_id"],
+                    "in_transit",
+                    int(order_doc.get("advance_ts", order_doc["dispatch_ts"])),
+                )
+
+        critical_out = coord.create_dispatch_order(phase_docs["critical"][0])
+        boundary_out = coord.create_dispatch_order(phase_docs["boundary"][0])
+        block_out = coord.create_dispatch_order(phase_docs["block"][0])
+
+        # 3) Same-order retry of ORD-DISP-001 must replay and not re-occupy.
+        north_doc = next(o for o in phase_docs["main"] if o["order_id"] == "ORD-DISP-001")
+        retry_before_gale = coord.create_dispatch_order(north_doc)
+
+        # 4) Gale revoke takes effect -> linkage-marks affected active orders.
+        gale = doc["gale"]
+        manifest = coord.revoke_storm_alert(
+            alert_id=str(gale["alert_id"]),
+            alert_reason=str(gale["alert_reason"]),
+            target_clusters=list(gale["target_clusters"]),
+            gust_threshold_ms=float(gale["gust_threshold_ms"]),
+            issued_ts=int(gale["issued_ts"]),
+            expected_lock_version=promo1.lock_version,
+            valid_from=int(gale["issued_ts"]),
+            valid_until=cutoff + 28800,
+        )
+        linkage = coord.last_gale_linkage
+
+        # 5) Retry the gale-affected order: stored GALE_REVOKED record replays.
+        retry_after_gale = coord.create_dispatch_order(north_doc)
+
+        all_orders = coord.list_dispatch_orders()
+        active_orders = [o for o in all_orders if o.status in ACTIVE_ORDER_STATUSES]
+        turbine_claim_counts: dict[str, int] = {}
+        for order in active_orders:
+            if order.turbine_id:
+                turbine_claim_counts[order.turbine_id] = turbine_claim_counts.get(order.turbine_id, 0) + 1
+
+        conc_winner_ids = {item["order_id"] for item in conc_dispatched}
+        expected_linked = {"ORD-DISP-001"} | conc_winner_ids
+        linked_ids = set(linkage.affected_order_ids if linkage else ())
+
+        checks = {
+            "concurrency_exactly_three_distinct_claims": sorted(
+                item["turbine_id"] for item in conc_dispatched
+            ) == ["WTG-C01", "WTG-C02", "WTG-C03"],
+            "concurrency_no_double_dispatch": all(count == 1 for count in turbine_claim_counts.values())
+            and len(conc_dispatched) == len({item["turbine_id"] for item in conc_dispatched}),
+            "retry_before_gale_is_replay": (
+                retry_before_gale.idempotent_replay
+                and retry_before_gale.order is not None
+                and retry_before_gale.order.turbine_id == "WTG-N01"
+            ),
+            "critical_compressed_admitted": (
+                critical_out.outcome_code == "DISPATCHED"
+                and critical_out.verdict is not None
+                and critical_out.verdict.decision_code == "ADMIT_COMPRESSED"
+            ),
+            "boundary_exact_floor_admitted": (
+                boundary_out.outcome_code == "DISPATCHED"
+                and boundary_out.verdict is not None
+                and boundary_out.verdict.remaining_s == boundary_out.verdict.hard_floor_s
+                and boundary_out.verdict.decision_code == "ADMIT_COMPRESSED"
+            ),
+            "below_floor_blocked": (
+                block_out.outcome_code == "BLOCKED_WINDOW_DURATION"
+                and block_out.order is not None
+                and block_out.order.status == "BLOCKED"
+                and block_out.selected is None
+            ),
+            "gale_linkage_marks_all_affected": linked_ids == expected_linked,
+            "gale_linkage_marks_in_transit_order": (
+                linkage is not None and list(linkage.in_transit_order_ids) == ["ORD-DISP-001"]
+            ),
+            "retry_after_gale_replays_revoked": (
+                retry_after_gale.idempotent_replay
+                and retry_after_gale.order is not None
+                and retry_after_gale.order.status == "GALE_REVOKED"
+                and retry_after_gale.order.manifest_id == manifest.manifest_id
+            ),
+            "active_claims_after_linkage": sorted(
+                o.turbine_id for o in active_orders if o.turbine_id
+            ) == ["WTG-E01", "WTG-S01", "WTG-W01"],
+        }
+        failed = [name for name, ok in checks.items() if not ok]
+        if failed:
+            raise AssertionError(f"dispatch demo invariant checks failed: {failed}")
+
+        return {
+            "scenario": "dispatch-demo",
+            "valid_slot_count": len(feed_rep.valid_events),
+            "epoch1": promo1.epoch.as_dict(),
+            "concurrency": {
+                "threads": len(conc_docs),
+                "dispatched": conc_dispatched,
+                "rejected_count": len(conc_rejected),
+                "rejected": conc_rejected,
+                "distinct_claimed_turbines": sorted(
+                    {item["turbine_id"] for item in conc_dispatched}
+                ),
+            },
+            "main_dispatches": main_outcomes,
+            "retry_before_gale": retry_before_gale.as_dict(),
+            "critical_window": critical_out.as_dict(),
+            "boundary_window": boundary_out.as_dict(),
+            "blocked_window": block_out.as_dict(),
+            "gale_manifest": manifest.as_dict(),
+            "gale_linkage": linkage.as_dict() if linkage else None,
+            "retry_after_gale": retry_after_gale.as_dict(),
+            "active_orders_after_linkage": [o.as_dict() for o in active_orders],
+            "turbine_claim_counts": turbine_claim_counts,
+            "linkage_history": coord.list_dispatch_linkages(),
+            "invariant_checks": checks,
+        }
+    finally:
+        if tmp is not None:
+            tmp.cleanup()
+
+
 def entrypoint(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="wind-turbine-index", description="Offshore wind window index CLI")
     parser.add_argument("--vault", default=None, help="Path to SQLite WAL vault file")
@@ -172,6 +347,10 @@ def entrypoint(argv: list[str] | None = None) -> int:
 
     sub.add_parser("demo", help="Execute full offshore window index, storm revoke, and parity demo")
     sub.add_parser("degraded", help="Execute degraded forecast leakage, stale lock, and empty-match checks")
+    sub.add_parser(
+        "dispatch-demo",
+        help="Execute concurrent multi-ship dispatch, critical-window adjudication, retry idempotency, and gale linkage",
+    )
 
     p_feed = sub.add_parser("feed-slots", help="Feed offshore maintenance slots JSON")
     p_feed.add_argument("--slots-file", required=True)
@@ -200,6 +379,8 @@ def entrypoint(argv: list[str] | None = None) -> int:
         out = execute_demo_flow(args.vault, args.epoch_dir)
     elif args.subcmd == "degraded":
         out = execute_degraded_flow(args.vault, args.epoch_dir)
+    elif args.subcmd == "dispatch-demo":
+        out = execute_dispatch_demo_flow(args.vault, args.epoch_dir)
     elif args.subcmd == "feed-slots":
         coord, tmp = _open_coordinator(args.vault, args.epoch_dir)
         try:
@@ -268,7 +449,12 @@ def entrypoint(argv: list[str] | None = None) -> int:
                 valid_from=args.issued_ts,
                 valid_until=cutoff + 28800,
             )
-            out = manifest.as_dict()
+            out = {
+                "manifest": manifest.as_dict(),
+                "dispatch_linkage": (
+                    coord.last_gale_linkage.as_dict() if coord.last_gale_linkage is not None else None
+                ),
+            }
         finally:
             if tmp is not None:
                 tmp.cleanup()

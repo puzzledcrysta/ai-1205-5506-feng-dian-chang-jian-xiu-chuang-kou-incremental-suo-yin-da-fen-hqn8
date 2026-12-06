@@ -9,5 +9,16 @@
     "wave_margin": 0.38,
     "window_span": 0.34,
     "mw_priority": 0.28
+  },
+  "dispatch_admission": {
+    "transit_duration_s": 1800,
+    "work_duration_s": 5400,
+    "evacuation_duration_s": 1800,
+    "safety_buffer_s": 600,
+    "min_transit_s": 900,
+    "min_evac_s": 900,
+    "min_safety_buffer_s": 300,
+    "work_compress_floor_ratio": 0.6,
+    "allow_compressed_admission": true
   }
 }

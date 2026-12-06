@@ -19,6 +19,13 @@ from wind_turbine_index.crew_window_matcher import (
     CrewWindowMatcherService,
     DispatchMatchOutcome,
 )
+from wind_turbine_index.dispatch_ledger import (
+    DispatchAssignmentOutcome,
+    DispatchLedgerService,
+    DispatchOrderRequest,
+    GaleLinkageReport,
+    parse_dispatch_order_request,
+)
 from wind_turbine_index.gust_tombstone_mgr import EvictionOutcome, GustTombstoneMgrService
 from wind_turbine_index.nacelle_slot_feed import FeedIngestionReport, NacelleSlotFeedService
 from wind_turbine_index.storm_revoke_engine import (
@@ -46,14 +53,21 @@ class OffshoreWindCoordinator:
         self.eviction_svc = GustTombstoneMgrService(vault=self.vault, ruleset=self.ruleset)
         self.router_svc = WindSnapshotRouterService(vault=self.vault, ruleset=self.ruleset, epoch_dir=epoch_dir)
         self.matcher_svc = CrewWindowMatcherService(seg_service=self.seg_svc, ruleset=self.ruleset)
+        self.dispatch_ledger_svc = DispatchLedgerService(
+            vault=self.vault,
+            matcher=self.matcher_svc,
+            ruleset=self.ruleset,
+        )
         self.storm_svc = StormRevokeEngineService(
             vault=self.vault,
             router=self.router_svc,
             eviction_mgr=self.eviction_svc,
+            dispatch_ledger=self.dispatch_ledger_svc,
         )
         self.parity_svc = WindParityLedgerService(vault=self.vault, ruleset=self.ruleset)
         self.online_segment: BladeInvertedSegment | None = None
         self.last_feed: FeedIngestionReport | None = None
+        self.last_gale_linkage: GaleLinkageReport | None = None
 
     def ingest_and_promote(
         self,
@@ -135,6 +149,73 @@ class OffshoreWindCoordinator:
         ]
         return self.matcher_svc.match_batch(self.online_segment, requests, enable_cache=enable_cache)
 
+    # ------------------------------------------------------------------
+    # Concurrent dispatch orders with window-duration adjudication
+    # ------------------------------------------------------------------
+
+    def create_dispatch_order(
+        self,
+        order: dict[str, Any] | DispatchOrderRequest,
+        enable_cache: bool = True,
+    ) -> DispatchAssignmentOutcome:
+        """Match-rank, adjudicate the near-close window, and atomically claim one turbine."""
+        if self.online_segment is None:
+            raise WindVaultException("NO_ONLINE_SEGMENT", "promote an epoch before dispatching orders")
+        req = order if isinstance(order, DispatchOrderRequest) else parse_dispatch_order_request(order)
+        return self.dispatch_ledger_svc.assign_crew(
+            self.online_segment, req, enable_cache=enable_cache
+        )
+
+    def create_dispatch_orders(
+        self,
+        orders: list[dict[str, Any] | DispatchOrderRequest],
+        enable_cache: bool = True,
+    ) -> list[DispatchAssignmentOutcome]:
+        """Create a batch of dispatch orders; claims are individually atomic and collision-free."""
+        return [self.create_dispatch_order(order, enable_cache=enable_cache) for order in orders]
+
+    # Vocabulary aliases for the dispatch entry point.
+    def dispatch_order(
+        self,
+        order: dict[str, Any] | DispatchOrderRequest,
+        enable_cache: bool = True,
+    ) -> DispatchAssignmentOutcome:
+        return self.create_dispatch_order(order, enable_cache=enable_cache)
+
+    def dispatch_orders(
+        self,
+        orders: list[dict[str, Any] | DispatchOrderRequest],
+        enable_cache: bool = True,
+    ) -> list[DispatchAssignmentOutcome]:
+        return self.create_dispatch_orders(orders, enable_cache=enable_cache)
+
+    @property
+    def dispatch_svc(self) -> DispatchLedgerService:
+        return self.dispatch_ledger_svc
+
+    def get_dispatch_order(self, order_id: str):
+        return self.dispatch_ledger_svc.get_order(order_id)
+
+    def list_dispatch_orders(self, status: str | None = None):
+        return self.dispatch_ledger_svc.list_orders(status=status)
+
+    def list_dispatch_linkages(self) -> list[dict[str, Any]]:
+        return self.dispatch_ledger_svc.list_linkages()
+
+    def transition_dispatch_order(self, order_id: str, action: str, ts: int):
+        """Advance an order lifecycle: in_transit / complete / cancel."""
+        action = action.strip().lower()
+        if action == "in_transit":
+            return self.dispatch_ledger_svc.mark_in_transit(order_id, ts)
+        if action == "complete":
+            return self.dispatch_ledger_svc.complete_order(order_id, ts)
+        if action == "cancel":
+            return self.dispatch_ledger_svc.cancel_order(order_id, ts)
+        raise WindVaultException(
+            "DISPATCH_ORDER_ACTION_INVALID",
+            f"action={action} must be one of in_transit/complete/cancel",
+        )
+
     def revoke_storm_alert(
         self,
         alert_id: str,
@@ -165,6 +246,7 @@ class OffshoreWindCoordinator:
             valid_until=valid_until,
         )
         self.online_segment = updated_seg
+        self.last_gale_linkage = getattr(self.storm_svc, "last_gale_linkage", None)
         return manifest
 
     def run_parity_check(

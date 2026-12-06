@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from wind_turbine_index.blade_inverted_seg.contracts import BladeInvertedSegment
 from wind_turbine_index.core import EpochCasMismatch, WindSqliteVault
 from wind_turbine_index.gust_tombstone_mgr.service import GustTombstoneMgrService
@@ -21,10 +23,35 @@ class StormRevokeEngineService:
         vault: WindSqliteVault,
         router: WindSnapshotRouterService,
         eviction_mgr: GustTombstoneMgrService,
+        dispatch_ledger: Any | None = None,
     ) -> None:
         self._vault = vault
         self._router = router
         self._eviction_mgr = eviction_mgr
+        # Optional DispatchLedgerService: when wired, every successful revoke
+        # linkage-marks active/in-transit dispatch orders on revoked turbines.
+        self._dispatch_ledger = dispatch_ledger
+        self.last_gale_linkage: Any | None = None
+
+    def _link_dispatch_orders(
+        self,
+        cmd: GaleRevokeCommand,
+        manifest_id: str,
+        impacted: tuple[str, ...],
+        issued_ts: int,
+    ) -> Any | None:
+        """Link the effective gale revoke to affected active dispatch orders."""
+        if self._dispatch_ledger is None:
+            return None
+        report = self._dispatch_ledger.link_gale_revocation(
+            alert_id=cmd.alert_id,
+            manifest_id=manifest_id,
+            revoked_turbines=impacted,
+            reason=cmd.alert_reason,
+            issued_ts=issued_ts,
+        )
+        self.last_gale_linkage = report
+        return report
 
     def revoke_on_gale_warning(
         self,
@@ -65,6 +92,7 @@ class StormRevokeEngineService:
                 resulting_hash=promo.epoch.snapshot_hash,
                 issued_ts=cmd.issued_ts,
             )
+            self._link_dispatch_orders(cmd, mid, impacted, cmd.issued_ts)
             return segment, GaleRevokeManifest(
                 manifest_id=mid,
                 alert_id=cmd.alert_id,
@@ -119,6 +147,7 @@ class StormRevokeEngineService:
             resulting_hash=promo.epoch.snapshot_hash,
             issued_ts=cmd.issued_ts,
         )
+        self._link_dispatch_orders(cmd, mid, impacted, cmd.issued_ts)
         return updated_seg, GaleRevokeManifest(
             manifest_id=mid,
             alert_id=cmd.alert_id,

@@ -1,0 +1,324 @@
+{
+  "bulletin_cutoff_ts": 1766000000,
+  "slots": [
+    {
+      "event_seq": 901,
+      "turbine_id": "WTG-N01",
+      "substation_cluster": "SUB-NORTH",
+      "blade_model": "V236-15MW",
+      "mw_rating": 15.0,
+      "required_vessel_draft_m": 4.2,
+      "wave_limit_m": 2.2,
+      "wind_speed_ms": 9.0,
+      "window_start": 1766001800,
+      "window_end": 1766021600,
+      "forecast_issued_ts": 1765998800,
+      "action": "OPEN",
+      "capabilities": [
+        "jackup_crane",
+        "blade_rope",
+        "hv_switch"
+      ]
+    },
+    {
+      "event_seq": 902,
+      "turbine_id": "WTG-N02",
+      "substation_cluster": "SUB-NORTH",
+      "blade_model": "SG-11MW-DD",
+      "mw_rating": 11.0,
+      "required_vessel_draft_m": 3.6,
+      "wave_limit_m": 2.0,
+      "wind_speed_ms": 10.0,
+      "window_start": 1766001800,
+      "window_end": 1766018000,
+      "forecast_issued_ts": 1765999100,
+      "action": "OPEN",
+      "capabilities": [
+        "ctv_transfer",
+        "gearbox_lube"
+      ]
+    },
+    {
+      "event_seq": 903,
+      "turbine_id": "WTG-E01",
+      "substation_cluster": "SUB-EAST",
+      "blade_model": "MYSE-8MW",
+      "mw_rating": 8.0,
+      "required_vessel_draft_m": 3.0,
+      "wave_limit_m": 2.3,
+      "wind_speed_ms": 8.0,
+      "window_start": 1766003600,
+      "window_end": 1766025200,
+      "forecast_issued_ts": 1765999200,
+      "action": "OPEN",
+      "capabilities": [
+        "pitch_hydraulic",
+        "jackup_crane"
+      ]
+    },
+    {
+      "event_seq": 904,
+      "turbine_id": "WTG-S01",
+      "substation_cluster": "SUB-SOUTH",
+      "blade_model": "V164-9.5MW",
+      "mw_rating": 9.5,
+      "required_vessel_draft_m": 3.8,
+      "wave_limit_m": 1.8,
+      "wind_speed_ms": 10.0,
+      "window_start": 1766003600,
+      "window_end": 1766014400,
+      "forecast_issued_ts": 1765999400,
+      "action": "OPEN",
+      "capabilities": [
+        "ctv_transfer",
+        "blade_rope"
+      ]
+    },
+    {
+      "event_seq": 905,
+      "turbine_id": "WTG-W01",
+      "substation_cluster": "SUB-WEST",
+      "blade_model": "GW-12MW",
+      "mw_rating": 12.0,
+      "required_vessel_draft_m": 4.0,
+      "wave_limit_m": 2.0,
+      "wind_speed_ms": 9.5,
+      "window_start": 1766003600,
+      "window_end": 1766020000,
+      "forecast_issued_ts": 1765999600,
+      "action": "OPEN",
+      "capabilities": [
+        "jackup_crane"
+      ]
+    },
+    {
+      "event_seq": 906,
+      "turbine_id": "WTG-C01",
+      "substation_cluster": "SUB-CENTRAL",
+      "blade_model": "V236-15MW",
+      "mw_rating": 15.0,
+      "required_vessel_draft_m": 4.2,
+      "wave_limit_m": 2.2,
+      "wind_speed_ms": 9.0,
+      "window_start": 1766001800,
+      "window_end": 1766021600,
+      "forecast_issued_ts": 1765999700,
+      "action": "OPEN",
+      "capabilities": [
+        "ctv_transfer"
+      ]
+    },
+    {
+      "event_seq": 907,
+      "turbine_id": "WTG-C02",
+      "substation_cluster": "SUB-CENTRAL",
+      "blade_model": "SG-11MW-DD",
+      "mw_rating": 11.0,
+      "required_vessel_draft_m": 3.6,
+      "wave_limit_m": 2.0,
+      "wind_speed_ms": 11.5,
+      "window_start": 1766001800,
+      "window_end": 1766018000,
+      "forecast_issued_ts": 1765999800,
+      "action": "OPEN",
+      "capabilities": [
+        "ctv_transfer"
+      ]
+    },
+    {
+      "event_seq": 908,
+      "turbine_id": "WTG-C03",
+      "substation_cluster": "SUB-CENTRAL",
+      "blade_model": "MYSE-8MW",
+      "mw_rating": 8.0,
+      "required_vessel_draft_m": 3.0,
+      "wave_limit_m": 2.3,
+      "wind_speed_ms": 8.5,
+      "window_start": 1766001800,
+      "window_end": 1766016200,
+      "forecast_issued_ts": 1765999900,
+      "action": "OPEN",
+      "capabilities": [
+        "ctv_transfer"
+      ]
+    }
+  ],
+  "orders": [
+    {
+      "phase": "concurrency",
+      "order_id": "ORD-CONC-00",
+      "req_id": "REQ-CONC-00",
+      "vessel_id": "VES-CONC-00",
+      "substation_cluster": "SUB-CENTRAL",
+      "min_mw_rating": 8.0,
+      "vessel_max_draft_m": 4.5,
+      "observed_wave_m": 1.5,
+      "dispatch_ts": 1766003600,
+      "required_capabilities": []
+    },
+    {
+      "phase": "concurrency",
+      "order_id": "ORD-CONC-01",
+      "req_id": "REQ-CONC-01",
+      "vessel_id": "VES-CONC-01",
+      "substation_cluster": "SUB-CENTRAL",
+      "min_mw_rating": 8.0,
+      "vessel_max_draft_m": 4.5,
+      "observed_wave_m": 1.5,
+      "dispatch_ts": 1766003600,
+      "required_capabilities": []
+    },
+    {
+      "phase": "concurrency",
+      "order_id": "ORD-CONC-02",
+      "req_id": "REQ-CONC-02",
+      "vessel_id": "VES-CONC-02",
+      "substation_cluster": "SUB-CENTRAL",
+      "min_mw_rating": 8.0,
+      "vessel_max_draft_m": 4.5,
+      "observed_wave_m": 1.5,
+      "dispatch_ts": 1766003600,
+      "required_capabilities": []
+    },
+    {
+      "phase": "concurrency",
+      "order_id": "ORD-CONC-03",
+      "req_id": "REQ-CONC-03",
+      "vessel_id": "VES-CONC-03",
+      "substation_cluster": "SUB-CENTRAL",
+      "min_mw_rating": 8.0,
+      "vessel_max_draft_m": 4.5,
+      "observed_wave_m": 1.5,
+      "dispatch_ts": 1766003600,
+      "required_capabilities": []
+    },
+    {
+      "phase": "concurrency",
+      "order_id": "ORD-CONC-04",
+      "req_id": "REQ-CONC-04",
+      "vessel_id": "VES-CONC-04",
+      "substation_cluster": "SUB-CENTRAL",
+      "min_mw_rating": 8.0,
+      "vessel_max_draft_m": 4.5,
+      "observed_wave_m": 1.5,
+      "dispatch_ts": 1766003600,
+      "required_capabilities": []
+    },
+    {
+      "phase": "concurrency",
+      "order_id": "ORD-CONC-05",
+      "req_id": "REQ-CONC-05",
+      "vessel_id": "VES-CONC-05",
+      "substation_cluster": "SUB-CENTRAL",
+      "min_mw_rating": 8.0,
+      "vessel_max_draft_m": 4.5,
+      "observed_wave_m": 1.5,
+      "dispatch_ts": 1766003600,
+      "required_capabilities": []
+    },
+    {
+      "phase": "concurrency",
+      "order_id": "ORD-CONC-06",
+      "req_id": "REQ-CONC-06",
+      "vessel_id": "VES-CONC-06",
+      "substation_cluster": "SUB-CENTRAL",
+      "min_mw_rating": 8.0,
+      "vessel_max_draft_m": 4.5,
+      "observed_wave_m": 1.5,
+      "dispatch_ts": 1766003600,
+      "required_capabilities": []
+    },
+    {
+      "phase": "concurrency",
+      "order_id": "ORD-CONC-07",
+      "req_id": "REQ-CONC-07",
+      "vessel_id": "VES-CONC-07",
+      "substation_cluster": "SUB-CENTRAL",
+      "min_mw_rating": 8.0,
+      "vessel_max_draft_m": 4.5,
+      "observed_wave_m": 1.5,
+      "dispatch_ts": 1766003600,
+      "required_capabilities": []
+    },
+    {
+      "phase": "main",
+      "order_id": "ORD-DISP-001",
+      "req_id": "REQ-NORTH-CRANE",
+      "vessel_id": "VES-ALPHA",
+      "substation_cluster": "SUB-NORTH",
+      "min_mw_rating": 10.0,
+      "vessel_max_draft_m": 4.5,
+      "observed_wave_m": 1.5,
+      "dispatch_ts": 1766003600,
+      "required_capabilities": [
+        "jackup_crane"
+      ],
+      "advance": "in_transit",
+      "advance_ts": 1766004000
+    },
+    {
+      "phase": "main",
+      "order_id": "ORD-DISP-002",
+      "req_id": "REQ-EAST-HYDR",
+      "vessel_id": "VES-BRAVO",
+      "substation_cluster": "SUB-EAST",
+      "min_mw_rating": 6.0,
+      "vessel_max_draft_m": 3.8,
+      "observed_wave_m": 1.4,
+      "dispatch_ts": 1766005400,
+      "required_capabilities": [
+        "pitch_hydraulic"
+      ]
+    },
+    {
+      "phase": "critical",
+      "order_id": "ORD-DISP-CRIT",
+      "req_id": "REQ-SOUTH-URGENT",
+      "vessel_id": "VES-CHARLIE",
+      "substation_cluster": "SUB-SOUTH",
+      "min_mw_rating": 8.0,
+      "vessel_max_draft_m": 4.0,
+      "observed_wave_m": 1.2,
+      "dispatch_ts": 1766005600,
+      "required_capabilities": []
+    },
+    {
+      "phase": "boundary",
+      "order_id": "ORD-DISP-EDGE",
+      "req_id": "REQ-WEST-EDGE",
+      "vessel_id": "VES-DELTA",
+      "substation_cluster": "SUB-WEST",
+      "min_mw_rating": 10.0,
+      "vessel_max_draft_m": 4.5,
+      "observed_wave_m": 1.5,
+      "dispatch_ts": 1766014660,
+      "required_capabilities": [
+        "jackup_crane"
+      ]
+    },
+    {
+      "phase": "block",
+      "order_id": "ORD-DISP-BLOCK",
+      "req_id": "REQ-WEST-LATE",
+      "vessel_id": "VES-ECHO",
+      "substation_cluster": "SUB-WEST",
+      "min_mw_rating": 10.0,
+      "vessel_max_draft_m": 4.5,
+      "observed_wave_m": 1.5,
+      "dispatch_ts": 1766015000,
+      "required_capabilities": [
+        "jackup_crane"
+      ]
+    }
+  ],
+  "gale": {
+    "alert_id": "GALE-DISP-DEMO",
+    "alert_reason": "DISPATCH_CONCURRENCY_GALE",
+    "target_clusters": [
+      "SUB-NORTH",
+      "SUB-CENTRAL"
+    ],
+    "gust_threshold_ms": 8.5,
+    "issued_ts": 1766016000
+  }
+}
